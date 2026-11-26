@@ -47,19 +47,21 @@ Before writing, work out for each project (keep notes short; they are not output
 - **Distance to answer.** What is *done and validated*, what is *done but unvalidated*, what is *missing*?
 - **Critical path.** The shortest chain of steps from here to the answer or the paper. What is it blocked on (compute, a decision, a person, a figure, a reference calculation)?
 - **Risks.** Sampling adequacy, validation against experiment/reference, force-field or protocol doubts, stale or contradictory notes, single points of failure (one person, one machine).
+- **The call.** Decide the Verdict label before writing. Signals of *no progress*: no dated result since the last checkpoint; runs launched but not analysed; the same quantity recomputed with new settings; task list growing faster than it closes; scope widening while the main comparison is unquantified. Signals of *ready to write*: the central claim has a number with an error estimate, a control or reference, and a replicate or block analysis; the remaining open items are polish, wording, or optional extras; a draft already exists. Signals of *past diminishing returns*: several independent attempts at the same open question have failed and the next ones are variations.
+- **Candid view.** Hot takes are welcome in the Verdict and in Recommended moves: say what you would stop doing. They must stay falsifiable and traceable to the evidence, and must be labelled as opinion.
 - **Candidate moves.** Strategic (what to commit to, drop, merge, or write up) and computational (what to run next).
 
 **Honesty rules (scientific record standards):**
 
 - Every factual claim about the project's state must be traceable to a source file in the evidence list. Quote numbers exactly as documented (value, unit, error); never round, convert, or recompute silently.
-- Mark **interpretation** as interpretation ("Assessment:", "Likely…"). Mark **unknowns** as unknowns.
+- Opinion is allowed and wanted in the Verdict and the moves, but never as a statement of fact about the data. Mark **interpretation** as interpretation ("Assessment:", "Likely…"). Mark **unknowns** as unknowns.
 - Do not claim a result is converged, validated, or publishable unless the sources say how that was checked. If they do not, write "validation not documented".
 - Recommendations are **proposals**. Never state a calculation's cost, number of windows, simulation length, force field, etc. unless it is documented or clearly labelled as a suggestion to be confirmed. Where a parameter is genuinely a choice (force field, cutoff, protocol), list it under **Decisions for the user** rather than picking.
 - Do not launch, submit, or modify anything. The brief is read-only with respect to the science.
 
 ## Step 4 — Write the brief (Markdown source)
 
-Target length: **2 pages for a quiet project, up to 5 for an active one** (≈ 700–2500 words with the tables). Cut before padding. Use exactly these sections, in this order; omit a section only if empty and then do not mention it.
+Target length: **2 pages for a quiet project, up to 5 for an active one** (≈ 900–2500 words with the tables); the two narrative sections take roughly a third of it. Cut before padding. Use exactly these sections, in this order; omit a section only if empty and then do not mention it.
 
 ```markdown
 ---
@@ -72,17 +74,51 @@ byline: "<brief.byline from config, omit if unset>"
 
 ## Bottom line
 ::: bottomline
-3–5 lines: the question, how far along (one honest phrase), the single most
-important next move, and the one thing most likely to go wrong.
+3–4 sentences of plain prose (no bold, no lists): the question, how far along
+(one honest phrase), the single most important next move, and the one thing
+most likely to go wrong. Details belong in the sections below.
 :::
 
+## Verdict
+Open with one bold label from this fixed set, then 3–6 sentences of candid,
+opinionated assessment in the first person plural or impersonal ("my read"):
+**Advancing** · **Advancing, but not toward the claim** · **Slowing** ·
+**Stalled** · **Ready to write** · **Ready to write, after N things** ·
+**Past diminishing returns (park or stop)** · **Unclear (record too stale)**.
+Say plainly if we have not been making progress, if the project is stalled,
+if it is mature enough for a manuscript, or if effort is going into the wrong
+thing. Give the evidence for the call (days since the last documented
+result, results vs. runs launched, tasks closed vs. opened, repeated
+reruns, gap between what has been computed and the claim), a confidence
+(low/medium/high), and what would change your mind. If "ready to write":
+the one-paragraph outline of the paper that the data support today and the
+shortest list of what is still missing.
+
+## The story so far
+Two to four paragraphs of connected prose, not bullets: the scientific
+question and why it matters; the approach in one or two sentences; what has
+been established so far, with the key numbers (value, unit, error, and the
+source in brackets); and where the project stands now and what it is
+waiting for. Written so that someone who knows the field but not the project
+can follow the arc.
+
+## What the results mean
+One to three paragraphs of interpretation, explicitly labelled as the
+assessment. What do the results show and not show? Which claims they
+support, which they do not yet support, and what is missing to support them
+(a control, a reference, a replicate, convergence evidence). Name the
+alternative explanations a referee would raise. Use hedged, calibrated
+language ("suggests", "is consistent with", "does not yet show") and never
+state a conclusion the sources do not back. If the evidence is too thin to
+interpret, say that instead.
+
 ## Where we are
-Short paragraph on the state, then a table of workstreams/aims:
+Compact table of workstreams/aims:
 | Workstream | Status | Evidence |
 Status ∈ {done & validated, done, running, blocked, not started}; Evidence is
-the source file (and date) behind the status.
-Writing status (none/draft/submitted/review/published) and, if a manuscript
-exists, what is missing for it (sections, figures, TODO count).
+the source file (and date) behind the status. One or two lines of prose
+after it on writing status (none/draft/submitted/review/published) and what
+the manuscript still lacks, if one exists.
 
 ## Progress since <window start>
 What actually happened in the window (from LABNOTEBOOK/JOBS/CHECKPOINT):
@@ -116,7 +152,7 @@ Sources read with modification dates; sources absent; staleness warnings;
 anything contradictory between sources.
 ```
 
-Style: plain declarative prose, no marketing language, no emoji, no hedging filler. Equations/units in LaTeX inline (`$k=2000$`, `kJ mol$^{-1}$`). Use the project's own terminology (aim names, system identifiers).
+Style: prose first. "The story so far" and "What the results mean" carry the argument and must be real paragraphs; tables and lists support them and never replace them. Progress is a short narrative paragraph followed by dated bullets only where dates matter. Plain declarative prose, no marketing language, no emoji, no hedging filler. Equations/units in LaTeX inline (`$k=2000$`, `kJ mol$^{-1}$`). Use the project's own terminology (aim names, system identifiers).
 
 If a project has several independent aims (like a umbrella project with sub-projects), keep one brief but make "Where we are" a per-aim table and rank moves across aims.
 
@@ -151,7 +187,7 @@ pandoc brief_<Project>_<date>.md -o brief_<Project>_<date>.pdf \
   --pdf-engine=xelatex --syntax-highlighting=none \
   --lua-filter $sk/brief.lua \
   -H $sk/brief-header-common.tex -H $sk/brief-header-$st.tex \
-  -V documentclass=article -V geometry:a4paper,margin=2.2cm \
+  -V documentclass=article -V geometry:a4paper,margin=2.0cm \
   -V fontsize=11pt
 ```
 
