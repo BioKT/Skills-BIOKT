@@ -6,3 +6,7 @@ masterclass-*/
 
 # macOS
 .DS_Store
+
+# Personal overview configuration (machines, calendars): never commit
+config.yaml
+overview/config.yaml
