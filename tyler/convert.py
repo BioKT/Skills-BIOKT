@@ -532,7 +532,9 @@ def main():
         description='Convert academic PDFs to a structured markdown wiki.'
     )
     parser.add_argument('pdf_dir', help='Directory containing PDF files')
-    parser.add_argument('wiki_dir', help='Output wiki directory')
+    parser.add_argument('wiki_dir', nargs='?', default=None,
+                        help='Output wiki directory (default: PDF_DIR/wiki). '
+                             'Use one wiki per PDF folder.')
     parser.add_argument('--recursive', '-r', action='store_true',
                         help='Scan pdf_dir recursively for PDFs')
     parser.add_argument('--bib', type=str, default=None,
@@ -544,8 +546,11 @@ def main():
 
     args = parser.parse_args()
 
-    pdf_dir = args.pdf_dir
-    wiki_dir = args.wiki_dir
+    # Absolute paths: incremental state is keyed by PDF path, so a relative
+    # path would miss every cached entry and re-convert (overwriting any
+    # hand-corrected papers/*.md).
+    pdf_dir = os.path.abspath(args.pdf_dir)
+    wiki_dir = os.path.abspath(args.wiki_dir or os.path.join(pdf_dir, 'wiki'))
 
     if not os.path.isdir(pdf_dir):
         print(f"ERROR: PDF directory not found: {pdf_dir}")
@@ -593,6 +598,14 @@ def main():
         output_path = os.path.join(papers_dir, md_filename)
 
         current_hash = file_hash(pdf_path)
+        if pdf_path not in state and not args.force:
+            # Same file under an old key (relative path, moved folder):
+            # adopt that entry instead of re-converting.
+            for old_key, entry in list(state.items()):
+                if (os.path.basename(old_key) == pdf_filename
+                        and entry.get('hash') == current_hash):
+                    state[pdf_path] = state.pop(old_key)
+                    break
         if pdf_path in state and state[pdf_path].get('hash') == current_hash and not args.force:
             cached_meta = state[pdf_path].get('metadata')
             if cached_meta:
@@ -617,6 +630,12 @@ def main():
         except Exception as e:
             print(f"  [{i}/{len(pdf_files)}] FAILED: {pdf_filename} | Error: {e}")
             failed.append((pdf_filename, str(e)))
+
+    foreign = sorted(k for k in state if k not in set(pdf_files))
+    if foreign:
+        print(f"\n  WARNING: {len(foreign)} state entries are not PDFs in "
+              f"{pdf_dir} (e.g. {foreign[0]}).\n  index.md lists only this "
+              f"folder; keep one wiki per PDF folder.")
 
     save_state(state_path, state)
 

@@ -59,7 +59,10 @@ source_pdf: "Lindorff-Larsen_2011.pdf"
 Ask the user for:
 
 - **PDF_DIR**: Full path to the folder containing the PDF files.
-- **WIKI_DIR**: Where to create the wiki. Default: `wiki/` in the current working directory.
+- **WIKI_DIR**: Where to create the wiki. Default: `PDF_DIR/wiki/`. Keep **one wiki per PDF
+  folder**: never point two PDF folders at the same WIKI_DIR (each run rebuilds `index.md`
+  from its own folder only). If the wiki sits inside a git repo, make sure it is gitignored
+  (it contains the full text of published papers).
 - **BIB_FILE** (optional): Path to a `.bib` file for citation key matching.
 - **Recursive?** (optional): Whether to scan subdirectories. Default: no.
 
@@ -81,8 +84,11 @@ Report success or failure before continuing.
 ### Step 2: Run the conversion script
 
 ```bash
-python ${CLAUDE_SKILL_DIR}/convert.py "PDF_DIR" "WIKI_DIR" [OPTIONS]
+python ${CLAUDE_SKILL_DIR}/convert.py "PDF_DIR" ["WIKI_DIR"] [OPTIONS]
 ```
+
+WIKI_DIR defaults to `PDF_DIR/wiki`. Paths are resolved to absolute paths internally, so the
+incremental cache works whatever directory you run from.
 
 **Available flags:**
 - `--recursive` or `-r`: Scan PDF_DIR recursively
@@ -138,7 +144,10 @@ Only do this if the user explicitly asks.
 - **BibTeX matching is fuzzy**: Title word overlap + author + year, threshold score ≥ 6. Some
   papers may not match — check the index for missing citekeys.
 - **DOI extraction**: Scans the first ~3000 characters. May miss DOIs buried deep in footers.
-- **Re-running**: Incremental by default — only re-converts new or changed PDFs. Use `--force`
-  to re-convert everything.
+- **Re-running**: Incremental by default — only re-converts new or changed PDFs (a PDF whose
+  name and content match a cached entry is reused, even if its folder path changed). Use
+  `--force` to re-convert everything. Hand-corrected `papers/*.md` are overwritten only when
+  their PDF is re-converted, so avoid `--force` on curated wikis.
+- **One wiki per folder**: the script warns if the wiki's state holds PDFs from another folder.
 - **References trimmed by default**: Removes ~20–30% of tokens per paper. Use `--keep-references`
   if you need to follow citations.
