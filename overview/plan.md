@@ -83,7 +83,7 @@ Important: yes              (optional; marks it for priority tier 4)
 
 A `## <Name>` that matches a machine project name holds that project's status/deadline/importance overrides (it may have no tasks). If `fronts.md` does not exist: add to the question round "List your non-machine fronts (grants, reviews, teaching, committees, supervision) with deadlines and 1–3 tasks each"; write the file from the answer (not in `dry`). If no answer, plan with machine projects only and say so.
 
-**Merge** into one list of fronts: machine projects (status `active` unless fronts.md says otherwise; a project with no fronts.md entry is **dormant** if past the dormancy threshold — dormant ones are listed in one line, not counted toward the cap) + fronts.md fronts with `Status: active` + **Teaching** if the target week or the exam lookback contains teaching/exam events (term time; counts as one front). `done` fronts are ignored.
+**Merge** into one list of fronts: machine projects (status from the project's own CHECKPOINT.md: **parked** projects — SKILL.md Step 3 — are `paused`, or `done` if `**Status:** done`; otherwise `active` unless fronts.md says otherwise. The CHECKPOINT.md line wins over a fronts.md entry for the same project: if they disagree, use the CHECKPOINT.md value and mention the mismatch; a project with no fronts.md entry is **dormant** if past the dormancy threshold — dormant ones are listed in one line, not counted toward the cap) + fronts.md fronts with `Status: active` + **Teaching** if the target week or the exam lookback contains teaching/exam events (term time; counts as one front). `done` fronts are ignored.
 
 ## P2 — Retrospective input (if a previous plan exists)
 
@@ -103,7 +103,7 @@ For each calendar in `plan.calendars`, call `list_events` with `calendarId`, `st
 
 ## P4 — Cap on active fronts
 
-If active fronts (Teaching included) exceed the cap: in the question round, list each active front with last activity, nearest deadline, open-task count, and marks (ready/writing/stale), and ask which to pause. **Never pause anything without the user's answer.** On confirmation, set `Status: paused` in fronts.md (creating a stub `## <Project>` entry for a machine project) — not in `dry` (show the edit instead). If unanswered: plan with the top-`cap` fronts by priority, list the rest as "over cap (not paused)", and say so.
+If active fronts (Teaching included) exceed the cap: in the question round, list each active front with last activity, nearest deadline, open-task count, and marks (ready/writing/stale), and ask which to pause. **Never pause anything without the user's answer.** On confirmation, set `Status: paused` in fronts.md for a non-machine front; for a machine project, show the user the `**Status:** paused` line to add to that project's CHECKPOINT.md (the skill does not modify project files) — not in `dry` (show the edit instead). If unanswered: plan with the top-`cap` fronts by priority, list the rest as "over cap (not paused)", and say so.
 
 If the user asks to add a front while at the cap, require them to name the front that goes; do not add it otherwise.
 

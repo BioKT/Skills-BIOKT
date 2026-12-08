@@ -21,6 +21,15 @@ Structure the file with these sections:
 ### Current Goal
 One or two sentences maximum — what we are working on and why.
 
+Directly under the goal, two optional status lines read by `/overview`:
+
+```
+**Status:** active        # active | paused | done
+**Writing:** submitted    # none | draft | submitted | review | published
+```
+
+`/overview` parks a project (one line in the digest, out of the ranking) when Status is `paused`/`done` or Writing is `submitted`/`published`. Omit a line when its value would be the default (`active`, `none`).
+
 ### Work Done
 **Last session only** (dated header, e.g. `### Session YYYY-MM-DD`). Bullet points, max 10 items. Each bullet: one line. Drop detail that is already visible in the code or git log.
 
@@ -38,7 +47,7 @@ Rules:
 - **Hard limit: keep the file under 60 lines / ~3 KB.** If it would exceed this, cut "Work Done" first, then "Key Files".
 - Do not carry forward old "Work Done" sections — each save replaces the previous one entirely.
 - Do not include conversation pleasantries or meta-commentary.
-- Overwrite any existing CHECKPOINT.md (it is a checkpoint, not a log).
+- Overwrite any existing CHECKPOINT.md (it is a checkpoint, not a log) — but first read its `**Status:**` and `**Writing:**` lines and carry them over unchanged, unless this session changed them (paper submitted, reviews arrived, project paused/finished). If the session suggests a change the user did not state, ask before writing it.
 - After saving, confirm the file was written and tell the user they can now run /clear to start a fresh session.
 
 ---

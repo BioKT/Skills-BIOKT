@@ -41,13 +41,16 @@ Read each log file. For every log, extract:
 - **Writing status** — value from `**Writing:** <value>` line; default `none` if absent. Valid values: `none`, `draft`, `submitted`, `review`, `published`.
 - **Task set** — all lines matching `- [ ] ` → extract the task text (strip the `- [ ] ` prefix); store as a set for diffing
 
-Build a **timeline table**: list of records `(date, project, machines, open_tasks, running_jobs, writing, task_set)` sorted by date then project.
+### Parked projects (snapshots from 2026-12 onward)
+Each line under `### Parked` (`- <Project> [<machines>] — <reason>; <N> open tasks`) is a record with `parked = true`, `open_tasks = N`, `running_jobs = 0`, writing from the reason if it is a writing status, and **task_set unknown** (tasks are not listed). Older snapshots have no such section: every project in them has `parked = false`.
+
+Build a **timeline table**: list of records `(date, project, machines, open_tasks, running_jobs, writing, parked, task_set)` sorted by date then project.
 
 ---
 
 ## Step 3 — Compute metrics
 
-Work through consecutive log pairs `(log[i], log[i+1])` for each project.
+Work through consecutive log pairs `(log[i], log[i+1])` for each project. Skip any pair in which the project is parked on either side: its task set is not in the snapshot, so a diff would count every task as completed or added. Report parking and unparking as events instead ("parked 2026-12-08 (submitted)").
 
 ### Task velocity (per project, per interval)
 - **Completed tasks**: tasks in `log[i].task_set` that are absent from `log[i+1].task_set`
@@ -62,13 +65,14 @@ Sum totals across all intervals for each project.
 - **Active job fraction**: fraction of runs where running_jobs > 0
 
 ### Stale detection
-A project is **stale** if its `task_set` is identical across 3 or more consecutive logs AND running_jobs = 0 in those logs. List the unchanged tasks.
+Parked projects are never stale. A project is **stale** if its `task_set` is identical across 3 or more consecutive logs AND running_jobs = 0 in those logs. List the unchanged tasks.
 
 ### Backlog trend
 Compare open_tasks in the earliest log vs. the latest log for each project. Flag projects where the backlog has grown (latest > earliest).
 
 ### Portfolio-level
-- Projects present in latest log = active
+- Projects in the latest log's `### Parked` section = parked (list with reason and date parked)
+- Projects with a full block in the latest log = active
 - Projects absent from latest log but present in earlier logs = completed or dropped (distinguish: completed if open_tasks reached 0, dropped if tasks still open when it disappeared)
 
 ### Step 3b — Weekly plans (only if `<logs_dir>/plans/*.md` exist)
