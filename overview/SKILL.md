@@ -158,6 +158,8 @@ For each project (local and remote), extract:
 
 - **Goal**: the paragraph under `## Current Goal` in CHECKPOINT.md (first 2–3 sentences suffice)
 - **Writing status**: scan CHECKPOINT.md for a line matching `**Writing:**` and extract the value. Valid values are `none`, `draft`, `submitted`, `review`, `published`. Default to `none` if the line is absent.
+- **Project status**: scan CHECKPOINT.md for a line matching `**Status:**` and extract the value. Valid values are `active`, `paused`, `done`. Default to `active` if the line is absent.
+- **Parked**: a project is **parked** if its project status is `paused` or `done`, **or** its writing status is `submitted` or `published` (waiting on referees, or out). `review` (revising after reports) is *not* parked. On a multi-machine project, the copy with the newer CHECKPOINT.md decides; if the copies disagree, say so in the parked line.
 - **Open tasks**: all lines matching `- [ ]` in TODO.md
 - **Machine**: which host(s) this project was found on
 - **Agent files**: which of the `marker_files` exist (from `---AGENT-FILES---`, or the local scan)
@@ -183,7 +185,9 @@ Sort projects by priority score (higher = more urgent):
 3. **Urgency keywords** — scan CHECKPOINT.md and TODO.md for the `priority_keywords` and for explicit dates (current year, month names). Each hit adds weight.
 4. **No open tasks and no running jobs** → lowest priority (place at the bottom)
 
-If `$ARGUMENTS` is `day`, keep only the top 3 projects.
+**Parked projects are not ranked.** They leave the priority list and go to the `### Parked` section of the output (Step 5), whatever their task count. Exception: a parked project with running jobs or processes keeps its full block in the ranking, with `⚠️ parked (<reason>) but jobs running` after the machine label, since something is computing that may not be expected.
+
+If `$ARGUMENTS` is `day`, keep only the top 3 projects (parked projects are never among them).
 
 ---
 
@@ -222,7 +226,15 @@ When there are many identical jobs (e.g. 36 SLURM array replicas), group them:
 - [SLURM] umbrella_rep* — 36 jobs RUNNING, elapsed 14:22–14:23 (cluster1)
 ```
 
-After all projects, add a footer:
+After all projects, list the parked ones (Step 4) in one compact section, one line each, with the reason and the open-task count (tasks are not listed). Omit the section if none are parked:
+
+```
+### Parked
+- HMG [rubisco] — writing: submitted; 36 open tasks
+- Pyrenoid [laptop] — status: paused; 0 open tasks
+```
+
+Then add a footer:
 
 ```
 ### Machine status
@@ -235,7 +247,7 @@ After all projects, add a footer:
 - [SLURM #99001] test_run — RUNNING 0:05:12 (cluster1, cwd: /tmp/test/)
 ```
 
-If `$ARGUMENTS` is a project name, show the **full** CHECKPOINT.md and TODO.md for that project from every machine it was found on, plus all running jobs/processes associated with it.
+If `$ARGUMENTS` is a project name, ignore parking (a deep dive is always shown in full) and show the **full** CHECKPOINT.md and TODO.md for that project from every machine it was found on, plus all running jobs/processes associated with it.
 
 ---
 

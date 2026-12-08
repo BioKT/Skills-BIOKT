@@ -6,7 +6,7 @@ Invoked from [SKILL.md](SKILL.md) when `$ARGUMENTS` starts with `brief`; the res
 The brief is a *decision document for the user*, not a status dump. Status dumps already exist (`/overview`, CHECKPOINT.md). A brief earns its pages by **interpreting** the evidence and **recommending** — while keeping what is documented clearly separated from what is inferred.
 
 Parse `$ARGUMENTS`:
-- *(empty)* or `all` — briefs for **every** project with status files, plus the cover note. If more than 6 projects qualify, first list them (name, host, last-activity date from the MTIME extra) and ask for confirmation or a subset before writing anything: each brief is a long read and a PDF build.
+- *(empty)* or `all` — briefs for **every** project with status files that is not parked (SKILL.md Step 3; name a parked project explicitly to brief it), plus the cover note. If more than 6 projects qualify, first list them (name, host, last-activity date from the MTIME extra) and ask for confirmation or a subset before writing anything: each brief is a long read and a PDF build.
 - `<Project> [<Project> ...]` — briefs for the named projects only. Each token is a project folder name (`Tau_jR2R3`), a path relative to the projects root (`IDPs/Tau_jR2R3`), or an absolute/`~` path. `.` means the project containing the current directory. A name matching several projects is ambiguous: list the matches and ask. A path that points at a sub-project folder under a project root is briefed as that sub-project. Cover note only if ≥2 projects.
 - `top <N>` — the N highest-priority projects by Step 4 score
 - `since:<YYYY-MM-DD>` — progress window start (default: date of the project's previous brief; else 60 days ago)
