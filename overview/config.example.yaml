@@ -12,9 +12,15 @@ logs_dir: ~/overview-logs
 status_files: [CHECKPOINT.md, TODO.md]       # read
 marker_files: [CLAUDE.md, AGENTS.md]         # make a project visible; not read
 
-# Process names to watch on every host (matched against `ps` command lines,
-# extended regex).
-process_regex: "gmx|pmemd|namd|lmp"
+# Compute processes (scan_procs.sh). A process is reported if its command
+# line matches process_regex, OR it holds an NVIDIA GPU, OR it uses
+# >= cpu_min_pct % of one core for >= min_runtime_min minutes (non-root).
+# Name matching alone misses `python run.py`-style simulations.
+process_regex: "gmx|mdrun|pmemd|sander|namd|lmp|openmm|calvados|plumed"
+# Command lines never reported (shells, ssh, monitors, desktop noise).
+process_ignore_regex: "^(-?(ba|z|da|k)?sh|sshd|ssh|awk|grep|ps|top|htop|tmux|screen)( |:|$)"
+cpu_min_pct: 50
+min_runtime_min: 10
 
 # Directories never searched and never read (shell globs; $HOME allowed).
 exclude_scan: ["$HOME/scratch/*"]

@@ -19,7 +19,7 @@ Collect project status and running-job information from the local machine and ev
 
 Look for the config file at `$OVERVIEW_CONFIG`, else `~/.claude/overview/config.yaml`. Parse it with a YAML-aware tool, not by guessing: `yq -o=json . <file>`, or `ruby -ryaml -rjson -e 'puts YAML.safe_load_file(ARGV[0]).to_json' <file>`, or Python with PyYAML (any one that is installed). [config.example.yaml](config.example.yaml) in this skill's directory documents every key.
 
-Keys used here: `logs_dir`, `status_files`, `marker_files`, `process_regex`, `exclude_scan`, `exclude_read`, `hosts` (`name`, `local`, `root`, `depth`, `slurm`), `extra_projects`, `priority_keywords`. Expand `~` and `$HOME` locally for local hosts; leave them for the remote shell on remote hosts.
+Keys used here: `logs_dir`, `status_files`, `marker_files`, `process_regex`, `process_ignore_regex`, `cpu_min_pct`, `min_runtime_min`, `exclude_scan`, `exclude_read`, `hosts` (`name`, `local`, `root`, `depth`, `slurm`), `extra_projects`, `priority_keywords`. Expand `~` and `$HOME` locally for local hosts; leave them for the remote shell on remote hosts.
 
 **No config found** (or `$ARGUMENTS` is `init`): do not guess hosts. Ask the user, in one round: the local projects root, the other machines (SSH aliases, roots, which have SLURM), and where to write logs. Offer to write `~/.claude/overview/config.yaml` from the answers (`mkdir -p` the directory, never write inside the skill's own directory) and then, for `init`, stop. Otherwise continue in **local-only mode** with the answers given.
 
@@ -37,7 +37,7 @@ Parse `$ARGUMENTS`:
 - `brief [<Project|path>...|top N]` — read [brief.md](brief.md) and follow it (empty = all projects, with a confirmation gate above 6). It reuses Steps 1–4 below with `extra=1`.
 - `init` — Step 0 only
 
-`analyze`, `plan`, `brief` and `init` are reserved words, not project names. The raw modes (empty, `day`, `save`, `<ProjectName>`) run Steps 1–6 with `extra=0`: they only connect to the machines and build the digest; their output and the snapshot format are fixed (Step 5) and must not change.
+`analyze`, `plan`, `brief` and `init` are reserved words, not project names. The raw modes (empty, `day`, `save`, `<ProjectName>`) run Steps 1–6 with `extra=0`: they only connect to the machines and build the digest; their output and the snapshot format are fixed (Step 5) and must not change (process lines carry GPU and runtime detail since 2026-12-10; the line shape is unchanged).
 
 ---
 
@@ -78,31 +78,40 @@ find "$d" -maxdepth 2 -path "$d/data" -prune -o -type f \
 ```
 (On Linux use `stat -c %y … | cut -c1-10` or `find -printf "%TY-%Tm-%Td\n"`.)
 
-**Simulation processes (macOS has no /proc):**
+**Compute processes.** Run [scan_procs.sh](scan_procs.sh) from this skill's directory (it handles macOS and Linux), with the settings from the config in its environment:
 ```bash
-ps -eo pid,args | grep -v grep | grep -E "<process_regex>" | \
-while IFS= read -r line; do
-  pid=$(echo "$line" | awk '{print $1}')
-  cwd=$(lsof -p "$pid" -a -d cwd -Fn 2>/dev/null | grep ^n | sed 's/^n//' || echo "unknown")
-  echo "===PROC: $cwd | $line"
-done
+PROC_RE='<process_regex>' PROC_IGNORE='<process_ignore_regex>' \
+CPU_MIN=<cpu_min_pct> AGE_MIN=<min_runtime_min> \
+bash <skill_dir>/scan_procs.sh
 ```
+Omit any variable whose key is absent from the config: the script has defaults. A process is reported if **any** of these holds, for any user:
+- its command line matches `process_regex` (MD engines, OpenMM, CALVADOS, PLUMED, …);
+- it holds an NVIDIA GPU (`nvidia-smi` compute apps);
+- it uses ≥ `cpu_min_pct` % of a core and has run ≥ `min_runtime_min` minutes (not for `root`, whose busy daemons are noise).
+
+Command lines matching `process_ignore_regex` (shells, ssh, monitors) are never reported. Name matching alone misses Python-driven simulations whose command line is just `python run.py`; the GPU and CPU triggers catch them. Each GPU is also reported as a `===GPU:` line.
 
 ---
 
 ## Step 2 — Scan remote machines
 
-For each non-local host, SSH in with a **single command** that collects status files, processes, and (for `slurm: true` hosts) queued jobs. Substitute `<root>`, `<depth>`, `<regex>` (= `process_regex`), the `-name` alternation and exclusions as in Step 1.
+For each non-local host, SSH in with a **single command** that collects status files, processes, and (for `slurm: true` hosts) queued jobs. Substitute `<root>`, `<depth>`, the `-name` alternation and exclusions as in Step 1.
+
+Send the script on **stdin** to `bash -s`, not as a quoted argument: compose it in the scratchpad as (1) the status block below, (2) the `PROC_RE=… PROC_IGNORE=… CPU_MIN=… AGE_MIN=…` assignments, (3) the contents of [scan_procs.sh](scan_procs.sh), (4) for SLURM hosts, the `squeue`/`sacct` block; then run
+```bash
+ssh -o BatchMode=yes -o ConnectTimeout=5 <name> 'bash -s' < <composed script> 2>&1
+```
+This keeps one round-trip per host, works whatever the remote login shell is, and keeps the regex off every remote command line (a `bash -c '<script>'` wrapper would otherwise match `process_regex` itself).
 
 ### Non-SLURM hosts
 
+Status block:
 ```bash
-ssh -o BatchMode=yes -o ConnectTimeout=5 <name> \
-  'root=<root>; depth=<depth>; extra=<0|1>; since=<YYYY-MM-DD>
+   root=<root>; depth=<depth>; extra=<0|1>; since=<YYYY-MM-DD>
    files=$(find -L "$root" -maxdepth $depth <exclude> \( -name "CHECKPOINT.md" -o -name "TODO.md" -o -name "CLAUDE.md" -o -name "AGENTS.md" \) 2>/dev/null)
    if [ -z "$files" ]; then echo "NO_STATUS_FILES"; else
      echo "$files" | xargs -I{} dirname {} | sort -u | while read d; do
-       echo "===PROJECT: $(basename $d)"
+       echo "===PROJECT: $d"
        echo "---CHECKPOINT---"
        cat "$d/CHECKPOINT.md" 2>/dev/null || echo "NONE"
        echo "---TODO---"
@@ -119,17 +128,11 @@ ssh -o BatchMode=yes -o ConnectTimeout=5 <name> \
        echo "===END==="
      done
    fi
-   ps -eo pid,args --no-headers 2>/dev/null | grep -v grep | grep -E "<regex>" | \
-   while IFS= read -r line; do
-     pid=$(echo "$line" | awk '"'"'{print $1}'"'"')
-     cwd=$(readlink /proc/$pid/cwd 2>/dev/null || echo "unknown")
-     echo "===PROC: $cwd | $line"
-   done' 2>&1
 ```
 
 ### SLURM hosts (`slurm: true`)
 
-Same command, plus, before the closing quote:
+Also append, after scan_procs.sh:
 
 ```bash
    squeue -u $USER --noheader -o "%.10i %.40j %.10T %.10M %Z" 2>/dev/null | \
@@ -148,7 +151,7 @@ Same command, plus, before the closing quote:
 **Connection error handling:**
 - **Connection refused / timeout** → mark host as **unreachable**, continue to next.
 - **`NO_STATUS_FILES`** → mark as **no projects with status files** (jobs may still be present).
-- Otherwise → parse output block by block.
+- Otherwise → parse output block by block. `===PROJECT:` carries the full directory; the project name is its basename.
 
 ---
 
@@ -164,11 +167,15 @@ For each project (local and remote), extract:
 - **Machine**: which host(s) this project was found on
 - **Agent files**: which of the `marker_files` exist (from `---AGENT-FILES---`, or the local scan)
 
-**Job/process association:** For each `===PROC:` and `===JOB:` line, take the working directory and match it against the project directories found on that host: the project is the one whose directory is the longest prefix of the job's working directory. Attach matched jobs/processes to their project. Collect unmatched ones as orphans.
+**Job/process association:** For each `===PROC:` and `===JOB:` line, take the working directory and match it against the project directories found on that host: the project is the one whose directory is the longest prefix of the job's working directory. If none matches, match the working directory's path **relative to a projects root** (`<Category>/<Project>/…`, wherever that sits: a stale mirror without status files, a `/scratch/<user>/…` copy) against the projects found on **any** host, and attach it with the note `(mirror on <host>)`. Attach matched jobs/processes to their project. Collect unmatched ones of the scanning user as orphans.
+
+**Other users' processes** (`user=` is not the account the skill logged in as) are never attached to projects or listed as orphans. Count them per host for the Machine status line, with the GPU they hold, so contention is visible.
 
 **SLURM job fields** (from `===JOB:` lines, space-separated): jobid, name, state, elapsed-time, workdir.
 
-**Process fields** (from `===PROC:` lines): everything before ` | ` is the CWD; after is `<pid> <full-args>`. Truncate args at 80 characters for display.
+**Process fields** (from `===PROC:` lines): everything before ` | ` is the CWD; then `<pid> <full-args>`; after ` || ` come `user=`, `ppid=`, `cpu=` (% of one core), `age=` (minutes), `gpu=<index>:<MiB>` or `-`, and `via=` (which triggers fired: `name`, `gpu`, `cpu`). Truncate args at 80 characters for display. Fold a launcher and its children into one entry: a process whose `ppid` is another reported process (e.g. `mpirun` → 16 `gmx_mpi` ranks) is counted under its parent.
+
+**GPU fields** (from `===GPU:` lines): index, `util=` %, `mem=used/total MiB`. Flag `⚠️ GPU idle` on a project's process that holds a GPU whose utilisation is below 5 % — it may be hung or stuck in I/O.
 
 Flag any project that appears on **more than one machine** with a warning — the status files may be out of sync. (A directory on one machine without status files that mirrors a project living on another is a stale copy; the machine with status files is the live one.)
 
@@ -202,7 +209,8 @@ Print a clean markdown digest. Show **Running jobs** before **Open tasks** withi
 **Goal:** One-sentence summary of current goal.
 **Writing:** draft
 **Running jobs (1):**
-- [PID 38291] gmx_mpi mdrun -deffnm metad (server1, cwd: .../ProjectName/runs/f0/metad/)
+- [PID 38291] gmx_mpi mdrun -deffnm metad (server1, GPU 0, 2 h 10 min, cwd: .../ProjectName/runs/f0/metad/)
+- [PID 40112] python run.py --path . (server1, GPU 1, 25 min, cwd: .../ProjectName/data/slab_0/)
 **Open tasks (3):**
 - [ ] task one
 - [ ] task two
@@ -239,9 +247,9 @@ Then add a footer:
 ```
 ### Machine status
 - laptop: OK (0 processes)
-- server1: OK (2 processes)
+- server1: OK (2 processes) — GPU 0 95% 4.1/24 GB, GPU 1 88% 0.3/24 GB
 - server2: unreachable
-- cluster1: OK — SLURM: 36 jobs, 0 processes
+- cluster1: OK — SLURM: 36 jobs, 0 processes — GPU 0 0% · other users: alice 1 (GPU 1)
 
 ### Orphan jobs (not matched to any project)
 - [SLURM #99001] test_run — RUNNING 0:05:12 (cluster1, cwd: /tmp/test/)
@@ -272,4 +280,5 @@ Do **not** save when `$ARGUMENTS` is empty, `day`, or a project name.
 - Job monitoring is best-effort: if `squeue` or `ps` fails on a host, skip silently (do not report an error).
 - If `%Z` (SLURM WorkDir) is blank or unavailable, match by job name instead.
 - Truncate process args at 80 characters.
+- "0 processes" must mean no compute process of any kind was found (by name, GPU or CPU), never only "no GROMACS". If `nvidia-smi` is missing on a host that should have GPUs, say so in its Machine status line.
 - If no projects are found anywhere, say so clearly and suggest checking the config and the SSH key setup.
