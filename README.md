@@ -27,6 +27,7 @@ Simulations are run primarily with GROMACS and AMBER, analysed with MDtraj, and 
 | `plumed-remd` | Replica simulations with PLUMED: umbrella sampling with replica exchange, bias-exchange metadynamics, parallel-tempering metadynamics, trajectory demuxing and WHAM analysis |
 | `council` | Panel of independent fresh-context reviewers (funder-panel, domain-expert, feasibility and call-compliance personas; referee/editor personas for manuscripts; or question-fit, sampling, compute-budget and pre-mortem personas for simulation campaign plans) plus a separate synthesizer, for our own proposals, papers and plans |
 | `overview` | Master project dashboard for multi-machine research: aggregates CHECKPOINT/TODO/JOBS from all your hosts into a prioritized digest; `analyze` (trends from saved snapshots), `plan` (weekly plan from your calendar with a cap on active fronts), `brief` (2–5 page executive PDF per project). Machines, paths and calendars live in a personal `~/.claude/overview/config.yaml` (see `overview/config.example.yaml`); companions: `checkpoint`, `todo`, `jobs`, `bitacora` |
+| `preflight` | Pre-flight note (Handbook Ch. 4, rule 4) in the researcher's own words: open-question interview, answers recorded verbatim in `LABNOTEBOOK.md`, gaps and sign-off flagged; `check` compares the note with the input files (GROMACS, Amber, OpenMM, PLUMED, PySCF/ORCA/Gaussian/xtb, SLURM). Engine-agnostic; add engines in `preflight/references/checks.md` |
 
 ## Installation
 
@@ -75,6 +76,8 @@ Invoke a skill from any Claude Code session:
 /overview brief MyProject
 /council manuscript file:paper/main.tex
 /council plan file:PLAN.md
+/preflight
+/preflight check
 ```
 
 ## Acknowledgements
