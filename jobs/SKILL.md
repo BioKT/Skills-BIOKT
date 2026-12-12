@@ -30,8 +30,8 @@ Last updated: YYYY-MM-DD
 
 Table columns:
 
-| Job | Machine | ID | Type | Started | Status | Notes |
-|-----|---------|----|----|---------|--------|-------|
+| Job | Machine | ID | Type | Started | Status | Pre-flight | Notes |
+|-----|---------|----|----|---------|--------|------------|-------|
 
 - **Job**: short description of what is running
 - **Machine**: host name (rubisco, villin, insulin, calmodulin, agamede, hyperion)
@@ -39,7 +39,14 @@ Table columns:
 - **Type**: `background process` / `array job` / `single job`
 - **Started**: date as YYYY-MM-DD
 - **Status**: `running` / `pending` / `complete` / `failed` / `killed` / `cancelled`
+- **Pre-flight**: the title of the open pre-flight note in `LABNOTEBOOK.md` that covers
+  this job, followed by `×N`, the number of the note's runs the job contains (an array
+  of 12 → `×12`; a `-multidir` job with 4 replicas → `×4`; a single run → `×1`). `none`
+  if no note covers it. See `/preflight` (Handbook Ch. 4, rule 4).
 - **Notes**: key parameters, caveats, outcomes
+
+Older JOBS.md files without the Pre-flight column: add it on the next write and fill
+existing rows with `—` (unknown; do not guess a note for past jobs).
 
 Finished jobs are struck through with `~~` on every field in their row.
 
@@ -57,8 +64,22 @@ it with the header and an empty table, then confirm to the user.
 Ask the user for each required field, or infer from conversation context
 if a job was just submitted in this session.
 
-Required: Job, Machine, ID, Type
+Required: Job, Machine, ID, Type, Pre-flight
 Defaults: Started = today (YYYY-MM-DD), Status = running
+
+**Pre-flight**: read the open pre-flight notes in `LABNOTEBOOK.md` (`## … — Pre-flight:`
+entries whose `**Status**` is `open`).
+- One open note: propose it and ask the user to confirm the job is inside its Runs.
+- Several: ask which one covers the job. Never pick one silently.
+- None, or the user says none covers it: record `none` and tell the user the job has no
+  pre-flight note (rule 4); suggest `/preflight`, or `/preflight amend` for a campaign
+  that grew.
+- Then the run count `×N`: infer it from the job (array size, number of `-multidir`
+  directories) and confirm with the user.
+- If the note has a `**Runs max**` and the runs already recorded under it (rows not
+  failed, killed or cancelled) plus this job exceed it, say so: the campaign has grown
+  beyond the note and needs `/preflight amend`. Record the job anyway; JOBS.md records
+  what ran, it does not gate.
 
 Append the new row to the active table. Update `Last updated`.
 If JOBS.md does not exist, create it first.
@@ -90,6 +111,9 @@ After checking all rows:
 - Strike through rows for jobs that have finished (any terminal state)
 - Update `Last updated` in the header
 - Print a brief summary: X running, Y pending, Z newly finished, W failed
+- Then one line per open pre-flight note with jobs in the table: runs recorded against
+  its Runs max, e.g. `as4 salt series: 24 of 36 runs (18 complete, 6 running, 2 failed)`.
+  Failed, killed and cancelled runs are listed but do not count toward the total.
 
 ---
 
@@ -108,6 +132,9 @@ rows remain.
 ---
 
 ## Rules
+- Pre-flight coverage is recorded, not enforced, here: launches are gated by the
+  `/preflight` hook (`preflight/hooks/preflight_gate.py`), which reads this table to know
+  how many of a note's runs are used. Keep the `×N` counts honest.
 - Never delete rows — only strike through or archive to Completed
 - Infer project name from the current working directory name
 - Ask before striking through if a job's disappearance is ambiguous

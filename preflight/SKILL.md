@@ -86,7 +86,7 @@ campaign, the "Needs" in italics apply as well.
 | 4 | **Expect** | What result do you expect, and why? | A named quantity with a value, range or order of magnitude (or a definite qualitative outcome), and its basis: literature, a previous run, physics. *"Which quantity, and in what range?"* / *"What is that expectation based on?"* *Campaign: the expected trend or difference across the set, not only one value.* |
 | 5 | **Cost** | How much will it cost, where will it run, and what is that estimate based on? | A number in core-hours or GPU-hours (or wall time × resources), the machine(s), and the basis (pilot, benchmark, scaling). No basis → record it and add *"pilot needed to estimate cost"* to Gaps. *Campaign: the total, and per run or per unit (window, replica, condition).* |
 | 6 | **Failure** | How will you know it failed, or that the result cannot be trusted? | At least one measurable signal with a threshold. Ideally both kinds: technical failure (crash, instability, non-convergence) and a result that ran but cannot be trusted (unconverged sampling, drift between replicas, hysteresis, SCF or geometry not converged). *"Which quantity would you look at, and what value would worry you?"* *Campaign: also a signal across runs (replicas that disagree, an outlier condition, poor window overlap) and what you would do: rerun one, stop all.* |
-| 7 | **Runs** | Which runs does this note cover? | A set someone else could count: listed, or as a matrix (*"3 systems × 4 T × 3 replicas = 36"*), with the total. If the plan is staged or adaptive (pilot first; extra windows where overlap is poor), the stages and an **upper bound**. *"What is the most this could grow to before you would come back and amend the note?"* Single calculation: "one" is a full answer. |
+| 7 | **Runs** | Which runs does this note cover? | A set someone else could count: listed, or as a matrix (*"3 systems × 4 T × 3 replicas = 36"*), with the total. If the plan is staged or adaptive (pilot first; extra windows where overlap is poor), the stages and an **upper bound**. *"What is the most this could grow to before you would come back and amend the note?"* Single calculation: "one" is a full answer. Then ask: *"As one number, what is the most runs this note covers?"* and record it as **Runs max** (see Notes: the hook and `/jobs` count against it). |
 
 ### Step 3 — Sign-off triggers (rule 6)
 
@@ -125,6 +125,8 @@ exist, create it with the `/bitacora init` header first.
 
 **Runs**: <verbatim>
 
+**Runs max**: <number, as the researcher gave it>
+
 **Status**: open
 
 **Sign-off**: needed (new method) | not needed
@@ -135,6 +137,10 @@ exist, create it with the `/bitacora init` header first.
 ```
 
 Follow-up answers are joined to the first answer with a space, still verbatim.
+
+After the supervisor signs off (rule 6), the researcher adds, or asks the agent to add,
+one line under the entry: `**Signed off**: YYYY-MM-DD <supervisor>`. The agent never adds
+it on its own initiative.
 
 Amendments (see `/preflight amend`) are appended below the entry, newest last, so the
 note reads as a history of the campaign.
@@ -191,6 +197,10 @@ matrix, and any run present in the inputs but not in the note (**NOT COVERED**) 
 note but missing from the inputs (**MISSING**). Do not ask about runs already finished
 in `data/`; they were covered when they ran.
 
+If `JOBS.md` exists, add the progress from its Pre-flight column: runs recorded under this
+note (not failed, killed or cancelled) against **Runs max**, and any rows marked `none` or
+`—` that look like they belong to this campaign (list them; do not reassign them).
+
 ### Step 4 — Compare
 
 For every concrete claim in the note (temperature, pressure, salt, length or steps,
@@ -227,6 +237,7 @@ Engines detected: <list>
 | Water model   | TIP4P/2005 | not found in inputs        | NOT CHECKED |
 
 Summary: N ok · N mismatch · N to check · N not checked
+Runs used (JOBS.md): 24 of 36 · Sign-off: needed, not yet recorded
 Gaps still open in the note: <list or none>
 ```
 
@@ -248,7 +259,8 @@ If the question itself changes, say so and run `/preflight` for a new note inste
 Interview under the same ground rules, one open question at a time:
 
 1. *What changes, and why?* (needs: what the pilot or the first runs showed)
-2. *Which runs does this add or change?* (needs: a countable set and the new total)
+2. *Which runs does this add or change?* (needs: a countable set and the new total), then
+   *"As one number, what is the new most runs this note covers?"*
 3. *What does it add to the cost?*
 4. *Does it change what you expect, or how you would know it failed?* ("no" is a full answer)
 
@@ -256,12 +268,13 @@ Then ask the large-batch sign-off question again against the new total. Append b
 entry (after any earlier amendments):
 
 ```markdown
-**Amendment YYYY-MM-DD**: <what changes, why, verbatim> · Runs: <verbatim> · Cost: <verbatim> · Expect/Failure: <verbatim or "unchanged"> · Sign-off: needed (larger batch) | not needed
+**Amendment YYYY-MM-DD**: <what changes, why, verbatim> · Runs: <verbatim> · Runs max: <number> · Cost: <verbatim> · Expect/Failure: <verbatim or "unchanged"> · Sign-off: needed (larger batch) | not needed
 ```
 
 ## Action: `/preflight close [title]`
 
-When the campaign is finished or abandoned, ask *"In one line, how did it end?"* and
+If `JOBS.md` still lists running or pending jobs under this note, say so first and ask
+whether to close anyway. Then ask *"In one line, how did it end?"* and
 replace `**Status**: open` with `**Status**: closed YYYY-MM-DD: <verbatim>`. A closed note
 covers no new runs. Pointing to the `/bitacora` entries with the results is the
 researcher's choice, not the skill's.
@@ -280,3 +293,35 @@ researcher's choice, not the skill's.
   the supervisor's sign-off; it is not graded.
 - To support a new engine, add a section to `references/checks.md`. This file does not
   need to change.
+
+## The launch hook
+
+`hooks/preflight_gate.py` is a `PreToolUse` hook on Bash. When the agent is about to
+launch a job (`sbatch`, `mdrun`, `pmemd`/`sander`, `g16`, `orca`, also inside
+`ssh host '…'`, `bash -c`, loops and `xargs`), it finds the project (a
+`~/Research/Projects/<Category>/<Project>` path in the command, else the working
+directory) and reads `LABNOTEBOOK.md` and `JOBS.md`:
+
+| Situation | Result |
+|---|---|
+| No open pre-flight note | **Blocked**; the agent is told to have the user run `/preflight` |
+| Every open note already has its Runs max in JOBS.md | **Asks the user** (amend, or a rerun of a failed run) |
+| Launch outside any project folder | **Asks the user** |
+| Otherwise | Normal permission rules (e.g. `sbatch` still asks). The agent is told which notes can cover the run, any gaps or missing sign-off (fine for a pilot, not for the campaign), and to `/jobs add` afterwards |
+
+It never auto-approves anything, only sees commands the agent runs (not your own
+terminal), and fails open with a message if it breaks. Compiling inputs (`grompp`,
+`tleap`) and read-only commands are not gated. Extra launch commands: one regex per line
+in `~/.claude/preflight-launchers.txt` (e.g. `python\s+\S*run_openmm\S*\.py`).
+
+Install once per machine, after `bash install.sh`, in `~/.claude/settings.json`:
+
+```json
+"hooks": {
+  "PreToolUse": [
+    { "matcher": "Bash",
+      "hooks": [ { "type": "command", "timeout": 10,
+        "command": "python3 ~/.claude/skills/preflight/hooks/preflight_gate.py" } ] }
+  ]
+}
+```
