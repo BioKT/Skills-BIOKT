@@ -43,7 +43,7 @@ Parse `$ARGUMENTS`:
 
 ## Prerequisites
 
-SSH key-based authentication must work for every remote host in the config (`ssh -o BatchMode=yes <name> true`). If a host fails, tell the user and show:
+SSH key-based authentication must work for every remote host in the config. Do not test it with a separate `ssh <name> true` before the scan: the hosts rate-limit new logins, so the Step 2 call is the only connection per host and doubles as the check. If that call fails with an authentication error, tell the user and show:
 
 ```bash
 ssh-keygen -t ed25519   # skip if a key already exists
@@ -149,7 +149,7 @@ Also append, after scan_procs.sh:
 `extra` is `0` in raw modes (then the output is byte-identical to the scan without the extras) and `1` in `plan` and `brief` modes. `since` is only used when `extra=1`: the date of the newest `<logs_dir>/*.md` snapshot (or 14 days ago if none). The `---JOBS---`, `---LABNOTEBOOK-LAST---`, `---MTIME---` and `===DONE:` sections are consumed only by `plan` and `brief`; Step 3 ignores them.
 
 **Connection error handling:**
-- **Connection refused / timeout** → mark host as **unreachable**, continue to next.
+- **Connection refused / timeout** → mark host as **unreachable**, continue to next. Never retry: a burst of logins locks the client out for ~10 minutes, and a retry restarts it.
 - **`NO_STATUS_FILES`** → mark as **no projects with status files** (jobs may still be present).
 - Otherwise → parse output block by block. `===PROJECT:` carries the full directory; the project name is its basename.
 

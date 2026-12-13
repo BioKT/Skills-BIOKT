@@ -88,23 +88,47 @@ If JOBS.md does not exist, create it first.
 
 ## Mode: update
 
-For every non-struck-through row, check live status via SSH:
+Check the live status of every non-struck-through row with **exactly one SSH
+connection per host**. The hosts rate-limit new SSH logins and lock the
+client out for ~10 minutes after a burst, so never open one connection per
+job, per command, or per retry.
 
-| ID type | Check command |
-|---------|---------------|
-| PID on any host | `ssh <host> 'kill -0 <pid> 2>/dev/null && echo running || echo gone'` |
-| SLURM on any host | `ssh <host> 'squeue -j <id> -h 2>/dev/null \| awk "{print \$5}"'` |
+1. Group the active rows by Machine. Collect the PIDs and SLURM IDs per host
+   (for array jobs, the parent ID: `123456` for `123456_[1-12]`).
+2. For each host, send one script on stdin, filling in the ID lists
+   (space-separated PIDs; comma-separated SLURM IDs) and dropping the PID
+   or SLURM block when that list is empty:
+   ```bash
+   ssh -o BatchMode=yes -o ConnectTimeout=10 <host> 'bash -s' <<'EOF'
+   for p in <pid1 pid2 ...>; do
+     kill -0 "$p" 2>/dev/null && echo "PID $p running" || echo "PID $p gone"
+   done
+   squeue -h -u "$USER" -o '%i %t' 2>/dev/null | sed 's/^/SQ /'
+   sacct -n -X -P -j <id1,id2,...> --format=JobID,State 2>/dev/null \
+     | sed 's/^/SA /'
+   EOF
+   ```
+   `squeue -u $USER` lists all of the user's queued jobs, so an ID that has
+   already left the queue cannot make it fail; `sacct` gives the final state
+   of the rest within the same connection. Different hosts may be queried in
+   parallel; the same host never twice in one update.
+3. If a host's connection fails (timeout, refused, `Connection closed`),
+   **do not retry**: a retry restarts the lockout. Leave that host's rows
+   unchanged, say the host was unreachable, and suggest running
+   `/jobs update` again in ~10 minutes.
 
-SLURM state codes → Status mapping:
-- `R` → running
-- `PD` → pending
-- `CG` → running (completing)
-- empty / not found → check final state with `ssh <host> 'sacct -j <id> --format=State -n --noheader 2>/dev/null'`
+Status mapping (an `SQ` line wins over an `SA` line for the same job):
+- `SQ … R` → running; `SQ … PD` → pending; `SQ … CG` → running (completing)
+- not in `SQ`, `SA` state:
   - `COMPLETED` → complete
-  - `FAILED` → failed
+  - `FAILED`, `TIMEOUT`, `OUT_OF_MEMORY`, `NODE_FAIL` → failed
   - `CANCELLED*` → cancelled
-  - `TIMEOUT` → failed
-  - unresolvable → ask before striking through
+  - no line (e.g. no accounting database on the host) → ask before striking through
+- Array jobs: running if any task is in `SQ`; once none is, complete only if
+  every task is `COMPLETED`, otherwise report the per-state counts and use
+  the worst state (failed > cancelled > complete).
+- `PID … running` → running; `PID … gone` → ask the user whether it finished
+  or was killed (see Rules), unless the Notes already say.
 
 After checking all rows:
 - Update the Status field for jobs still running or pending
@@ -140,4 +164,5 @@ rows remain.
 - Ask before striking through if a job's disappearance is ambiguous
   (PID gone but no SLURM record — could be a host reboot or crash)
 - agamede and hyperion: SLURM only — never attempt direct PID checks
-- Keep SSH commands properly quoted: `ssh host 'cmd1 && cmd2'`
+- One SSH connection per host per run, script on stdin (`'bash -s'`), never
+  a retry after a failed connection: repeated logins get the client locked out
