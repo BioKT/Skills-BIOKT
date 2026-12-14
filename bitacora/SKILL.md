@@ -65,6 +65,11 @@ Entries are **prepended** (newest first) so the most recent entry appears at the
    - Files touched: files created or modified (use paths relative to cwd)
    - Figures: any plots or images mentioned or produced (suggest paths, do not auto-include all)
    - Next: any explicit next steps mentioned
+   - **Against a prediction**: if the session produced results for a campaign that has an
+     open pre-flight note in `LABNOTEBOOK.md` (`## … — Pre-flight:`), add one Details line
+     `Prediction (pre-flight '<title>'): <the note's Prediction, verbatim> → found: <what
+     this session found>`. Do not judge the match; that is the researcher's to say. If the
+     campaign looks finished, mention once that `/preflight close` records the comparison.
 
 2. **Write the entry**: prepend it to `LABNOTEBOOK.md` by inserting it immediately after the header block (the `---` separator line). Create the file first if it doesn't exist using the `init` template. Do not show the draft or ask for confirmation.
 

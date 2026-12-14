@@ -221,6 +221,19 @@ gmx check -f runs/prod/prod.xtc 2>&1 | grep "^Last frame"
 ### NPT production (globular proteins)
 Copy `${CLAUDE_SKILL_DIR}/templates/prod_npt.mdp` to `mdp/prod_npt.mdp`: same as `prod_nvt.mdp` but `md` + V-rescale (`tau_t = 0.1`) + Parrinello-Rahman, and grompp it in place of `prod_nvt.mdp`.
 
+### After setup: a pilot first
+
+Once the production inputs are ready, suggest (do not insist) a **short pilot of one
+member** of the planned set before the full campaign (Handbook Ch. 4, rule 5): a few ns,
+or ~15–30 min of wall time, on the target machine. It gives the real speed
+(`md.log` → `Performance:` ns/day, hence the cost of the whole set) and catches
+crashes, LINCS warnings or a drifting temperature before they are multiplied by every
+replica. Run it under `runs/pilot/` so it is not mistaken for production.
+
+If the researcher has no pre-flight note for this campaign, mention once that
+`/preflight` writes one in about two minutes (question, prediction, pre-mortem; the setup
+is read from these inputs). It is a suggestion, not a requirement.
+
 ---
 
 ## SLURM Templates
