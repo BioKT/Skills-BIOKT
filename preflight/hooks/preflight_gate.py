@@ -1,33 +1,34 @@
 #!/usr/bin/env python3
-"""PreToolUse hook (Bash): no job launch without an open pre-flight note.
+"""PreToolUse hook (Bash): advice, never a gate, before a multi-run launch.
 
-BIOKT Handbook Ch. 4, rule 4. When the agent is about to launch a job
-(sbatch, mdrun, pmemd, ...; also inside `ssh host '...'` or `bash -c`),
-look up the project's LABNOTEBOOK.md:
+BIOKT Handbook Ch. 4, rules 4 and 5. When the agent is about to launch
+several runs at once (sbatch --array, a batch script with #SBATCH --array,
+mdrun -multidir / -multi; also inside `ssh host '...'`, `bash -c`, loops),
+it looks at the project and may add advice for the agent to pass on:
 
-  no open pre-flight note                    -> deny  (run /preflight)
-  every open note already at its Runs max
-  in JOBS.md                                 -> ask   (the user decides; amend?)
-  otherwise                                  -> no decision: normal permission
-                                                rules apply. The agent is told
-                                                which notes can cover the run,
-                                                any gaps or missing sign-off
-                                                (fine for a pilot, not for the
-                                                campaign), and to /jobs add.
+  no pilot output in runs/ or data/          -> suggest a short pilot first
+  no open pre-flight note with a Prediction  -> suggest /preflight
+  launch takes the open note past Runs max   -> same question? /preflight amend
 
-It never returns "allow", so it cannot bypass ask rules such as sbatch.
-It only sees commands the agent runs, not the user's own terminal.
-On any internal error it fails open (no decision) and says so on stderr.
+Single runs pass silently. Each piece of advice is given once per project,
+note and kind (record in ~/.claude/preflight-advice.json), then never again.
+
+It NEVER returns a permission decision: no deny, no ask, no allow. Normal
+permission rules apply untouched. It only sees commands the agent runs.
+On any internal error it stays silent apart from one line on stderr.
 
 Extra launch commands: one regex per line in ~/.claude/preflight-launchers.txt,
 matched against the start of each command segment.
 """
+import datetime
 import json
 import os
 import re
 import shlex
 import sys
 
+STATE = os.path.expanduser("~/.claude/preflight-advice.json")
+EQUIL = re.compile(r"^(em|min\w*|nvt|npt|eq\w*|heat\w*)$", re.I)
 LAUNCHERS = [
     r"sbatch(?!.*(--test-only|--help|\s-h\b))",
     r"(\S*/)?gmx\w*\s+(-\S+\s+)*mdrun(?!.*\s-h\b)",
@@ -101,8 +102,8 @@ def split_commands(cmd):
             for c in out]
 
 
-def segments(cmd, depth=0):
-    """Yield simple commands, descending into ssh '...' and bash -c '...'."""
+def segments(cmd, depth=0, remote=False):
+    """Yield (simple command, is_remote), descending into ssh '...' and bash -c '...'."""
     for toks in split_commands(cmd):
         toks = strip_prefix(toks)
         if not toks:
@@ -113,24 +114,77 @@ def segments(cmd, depth=0):
             while j < len(rest) and rest[j].startswith("-"):
                 j += 2 if rest[j] in ("-o", "-p", "-i", "-J", "-l", "-F") else 1
             if j + 1 < len(rest):
-                yield from segments(" ".join(rest[j + 1:]), depth + 1)
+                yield from segments(" ".join(rest[j + 1:]), depth + 1, True)
             continue
         if depth < 3 and head in ("bash", "sh", "zsh") and "-c" in toks:
             k = toks.index("-c")
             if k + 1 < len(toks):
-                yield from segments(toks[k + 1], depth + 1)
+                yield from segments(toks[k + 1], depth + 1, remote)
             continue
-        yield " ".join(toks)
+        yield " ".join(toks), remote
 
 
-def is_launch(cmd):
-    pats = launchers()
-    for seg in segments(cmd):
-        for p in pats:
-            if p.match(seg):
-                return seg
+# ---------------------------------------------------------------- run counting
+
+def count_array(spec):
+    """Number of tasks in a SLURM --array spec: '0-11%4', '1,3,5', '0-10:2'."""
+    n = 0
+    for part in spec.split("%")[0].split(","):
+        m = re.fullmatch(r"(\d+)(?:-(\d+)(?::(\d+))?)?", part.strip())
+        if not m:
+            return 0                                  # unknown, but an array
+        a, b, s = int(m.group(1)), m.group(2), int(m.group(3) or 1)
+        n += 1 if b is None else len(range(a, int(b) + 1, s))
+    return n
+
+
+def brace_count(tok):
+    m = re.search(r"\{(\d+)\.\.(\d+)\}", tok)
+    if m:
+        return abs(int(m.group(2)) - int(m.group(1))) + 1
+    m = re.search(r"\{([^{}]*,[^{}]*)\}", tok)
+    return len(m.group(1).split(",")) if m else 1
+
+
+def count_in_text(text):
+    """Runs a command or script launches: None if one, 0 if several but unknown, else N."""
+    text = re.sub(r"\\\n", " ", text)               # join continued lines
+    m = (re.search(r"--array[= ](\S+)", text)
+         or re.search(r"(?:^|\s)(?:sbatch|#SBATCH)\b[^\n]*?\s-a\s+(\S+)", text))
+    if m:
+        return count_array(m.group(1))
+    m = re.search(r"-multidir[ \t]+((?:[^\s-]\S*[ \t]*)+)", text)
+    if m:
+        toks = m.group(1).split()
+        if any("*" in t or "$" in t for t in toks):
+            return 0
+        n = sum(brace_count(t) for t in toks)
+        return n if n > 1 else None
+    m = re.search(r"-multi\s+(\d+)", text)
+    if m:
+        return int(m.group(1)) if int(m.group(1)) > 1 else None
     return None
 
+
+def runs_in(seg, remote, cwd):
+    n = count_in_text(seg)
+    if n is not None or remote or not re.match(r"sbatch\b", seg):
+        return n
+    # sbatch <opts> script: read the script's #SBATCH lines and its mdrun line
+    for tok in shlex.split(seg)[1:]:
+        if tok.startswith("-"):
+            continue
+        path = os.path.join(cwd or os.getcwd(), os.path.expanduser(tok))
+        if os.path.isfile(path):
+            try:
+                return count_in_text(open(path, errors="replace").read(200_000))
+            except OSError:
+                return None
+        break
+    return None
+
+
+# ---------------------------------------------------------------- the project
 
 def project_root(cmd, cwd):
     m = PROJ.search(cmd)
@@ -142,13 +196,14 @@ def project_root(cmd, cwd):
     while d != os.path.dirname(d):
         if any(os.path.exists(os.path.join(d, f)) for f in ("LABNOTEBOOK.md", "JOBS.md")) \
                 or (os.path.exists(os.path.join(d, "README.md"))
-                    and (os.path.isdir(os.path.join(d, "setup")) or os.path.isdir(os.path.join(d, ".git")))):
+                    and os.path.isdir(os.path.join(d, "setup"))):
             return d
         d = os.path.dirname(d)
     return None
 
 
 def notes(root):
+    """Open pre-flight notes: title, whether it has a Prediction, Runs max."""
     path = os.path.join(root, "LABNOTEBOOK.md")
     if not os.path.exists(path):
         return []
@@ -161,15 +216,9 @@ def notes(root):
         status = re.search(r"\*\*Status\*\*:\s*(\w+)", block)
         if status and status.group(1).lower() != "open":
             continue
-        gaps = re.search(r"\*\*Gaps\*\*:\s*(.+)", block)
-        gaps = gaps.group(1).strip() if gaps else "none"
-        need = [x.start() for x in re.finditer(r"Sign-off\**:\s*needed", block)]
-        signed = [x.start() for x in re.finditer(r"\*\*Signed off\*\*:", block)]
-        unsigned = bool(need) and (not signed or max(signed) < max(need))
+        pred = re.search(r"\*\*(?:Prediction|Expect)\*\*:[ \t]*(\S.*)", block)
         rmax = re.findall(r"Runs max\**:\s*(\d+)", block)
-        out.append({"date": m.group(1), "title": m.group(2).strip(),
-                    "gaps": None if gaps.lower().startswith("none") else gaps,
-                    "unsigned": unsigned,
+        out.append({"title": m.group(2).strip(), "prediction": bool(pred),
                     "runs_max": int(rmax[-1]) if rmax else None})
     return out
 
@@ -190,46 +239,106 @@ def runs_used(root, title):
     return used
 
 
-def decide(cmd, cwd):
-    seg = is_launch(cmd)
-    if not seg:
+def has_pilot(root, max_files=3000):
+    """Any finished-run output with a speed line under runs/ or data/."""
+    seen = 0
+    for top in ("runs", "data"):
+        base = os.path.join(root, top)
+        for d, dirs, files in os.walk(base):
+            if d[len(base):].count(os.sep) >= 5:
+                dirs[:] = []
+            # equilibration is not a pilot of the production protocol
+            dirs[:] = [x for x in dirs if not EQUIL.match(x)]
+            for f in files:
+                if not (f.endswith(".log") or f.startswith("mdout") or f.endswith(".out")):
+                    continue
+                seen += 1
+                if seen > max_files:
+                    return True                       # too much to scan: assume yes
+                try:
+                    with open(os.path.join(d, f), "rb") as fh:
+                        fh.seek(0, 2)
+                        fh.seek(max(0, fh.tell() - 16384))
+                        tail = fh.read().decode("utf-8", "replace")
+                except OSError:
+                    continue
+                if re.search(r"Performance:|ns/day|TOTAL RUN TIME|Elapsed time", tail):
+                    return True
+    return False
+
+
+# ---------------------------------------------------------------- advice
+
+def load_state():
+    try:
+        return json.load(open(STATE))
+    except (OSError, ValueError):
+        return {}
+
+
+def save_state(state):
+    try:
+        os.makedirs(os.path.dirname(STATE), exist_ok=True)
+        tmp = STATE + ".tmp"
+        json.dump(state, open(tmp, "w"), indent=1, sort_keys=True)
+        os.replace(tmp, STATE)
+    except OSError as e:
+        print(f"preflight_gate: could not save advice record: {e}", file=sys.stderr)
+
+
+def advise(cmd, cwd):
+    """Return advice text for a multi-run launch, or None."""
+    pats = launchers()
+    launch = None
+    for seg, remote in segments(cmd):
+        if any(p.match(seg) for p in pats):
+            n = runs_in(seg, remote, cwd)
+            if n is not None:
+                launch = (seg, remote, n)
+                break
+    if not launch:
         return None
+    seg, remote, n = launch
     root = project_root(cmd, cwd)
     if not root:
-        return ("ask", f"Pre-flight gate: `{seg[:60]}` launches a job outside any project "
-                "folder, so no pre-flight note can cover it (Handbook Ch. 4, rule 4).", None)
-    base = os.path.expanduser("~/Research/Projects") + os.sep
-    name = root[len(base):] if root.startswith(base) else os.path.basename(root)
+        return None
+    what = f"{n} runs" if n else "several runs"
     open_notes = notes(root)
-    if not open_notes:
-        return ("deny", f"Pre-flight gate: no open pre-flight note in {name}/LABNOTEBOOK.md "
-                "(Handbook Ch. 4, rule 4). Do not launch. Tell the user to write one with "
-                "/preflight (or /preflight amend for an existing campaign), in their own words.", None)
-    full, warn = {}, []
-    for n in open_notes:
-        used = runs_used(root, n["title"])
-        if n["runs_max"] is not None and used >= n["runs_max"]:
-            full[n["title"]] = f"'{n['title']}' already has {used} of its {n['runs_max']} runs " \
-                               "(Runs max) in JOBS.md"
-        if n["gaps"]:
-            warn.append(f"'{n['title']}' still lists gaps ({n['gaps']})")
-        if n["unsigned"]:
-            warn.append(f"'{n['title']}' needs sign-off and has no **Signed off** line")
-    if len(full) == len(open_notes):
-        return ("ask", "Pre-flight gate: " + " · ".join(full.values()) + ". This launch goes "
-                "beyond the note: /preflight amend first, or approve if this replaces a failed run.",
-                None)
-    titles = "; ".join(f"'{n['title']}' ({n['date']})" for n in open_notes if n["title"] not in full)
-    ctx = (f"Pre-flight gate: open note(s) in {name} that can cover this: {titles}. Confirm with the "
-           "user that this run is inside the Runs of one of them (if not, /preflight amend). After "
-           "it starts, record it with /jobs add, giving the note's title and the number of runs it "
-           "contains.")
-    if warn:
-        ctx += (" Also: " + " · ".join(warn) + ". That is fine for the pilot (Handbook Ch. 4, "
-                "rule 5); for the campaign itself, stop and tell the user (rules 4 and 6).")
-    if full:
-        ctx += " Notes already at their Runs max: " + " · ".join(full.values()) + "."
-    return (None, None, ctx)
+    items = []                                        # (key, text)
+
+    if not has_pilot(root):
+        where = (" (I only looked on this machine; a pilot on the remote host would not show)"
+                 if remote else "")
+        items.append(("pilot", f"This launches {what} and I found no pilot output in runs/ or "
+                      f"data/{where}. Suggest a short pilot of one member first: it gives the real "
+                      "cost (ns/day) and catches crashes before the whole set runs (rule 5)."))
+    if not any(x["prediction"] for x in open_notes):
+        items.append(("note", f"No open pre-flight note with a prediction for this project. "
+                      "Suggest writing one with /preflight before the full campaign: the question, "
+                      "what they expect and a quick pre-mortem, about two minutes (rule 4)."))
+    if len(open_notes) == 1 and open_notes[0]["runs_max"] and n:
+        x = open_notes[0]
+        used = runs_used(root, x["title"])
+        if used + n > x["runs_max"]:
+            items.append((f"grow:{x['title']}", f"With these {n}, '{x['title']}' would reach "
+                          f"{used + n} runs; the note planned at most {x['runs_max']}. Ask whether "
+                          "it is still the same question (/preflight amend) or a rerun of failed "
+                          "runs (fine as it is)."))
+
+    state = load_state()
+    today = datetime.date.today().isoformat()
+    note_key = open_notes[0]["title"] if len(open_notes) == 1 else "-"
+    fresh = []
+    for kind, text in items:
+        key = f"{root}|{note_key}|{kind}"
+        if key not in state:
+            state[key] = today
+            fresh.append(text)
+    if not fresh:
+        return None
+    save_state(state)
+    return ("Pre-flight advice (pass this on to the user in a line or two, as a suggestion; "
+            "do not block, insist or repeat it, and go ahead if they say so): " + " · ".join(fresh))
 
 
 def main():
@@ -238,20 +347,13 @@ def main():
         if data.get("tool_name") != "Bash":
             return
         cmd = (data.get("tool_input") or {}).get("command", "")
-        res = decide(cmd, data.get("cwd"))
-    except Exception as e:  # fail open, but visibly
-        print(f"preflight_gate: internal error, not checking: {e}", file=sys.stderr)
+        ctx = advise(cmd, data.get("cwd"))
+    except Exception as e:  # fail open and quiet
+        print(f"preflight_gate: internal error, no advice: {e}", file=sys.stderr)
         return
-    if not res:
-        return
-    decision, reason, ctx = res
-    out = {"hookEventName": "PreToolUse"}
-    if decision:
-        out["permissionDecision"] = decision
-        out["permissionDecisionReason"] = reason
     if ctx:
-        out["additionalContext"] = ctx
-    print(json.dumps({"hookSpecificOutput": out}))
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse",
+                                                 "additionalContext": ctx}}))
 
 
 if __name__ == "__main__":

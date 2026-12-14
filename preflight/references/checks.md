@@ -1,6 +1,6 @@
 # /preflight check — where to find each value, per engine
 
-Read by `/preflight check` only. Parse inputs as text; never run the engine. When a value
+Read by `/preflight` (to draft the setup fields) and `/preflight check`. Parse inputs as text; never run the engine. When a value
 is not where this table says, ask the researcher which file holds it rather than guessing.
 Add a section here to support a new engine.
 

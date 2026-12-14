@@ -71,11 +71,14 @@ Defaults: Started = today (YYYY-MM-DD), Status = running
 entries whose `**Status**` is `open`).
 - One open note: propose it and ask the user to confirm the job is inside its Runs.
 - Several: ask which one covers the job. Never pick one silently.
-- None, or the user says none covers it: record `none` and tell the user the job has no
-  pre-flight note (rule 4); suggest `/preflight`, or `/preflight amend` for a campaign
-  that grew.
+- None, or the user says none covers it: record `none`. If it is a multi-run job, mention
+  once that `/preflight` can write a short note (rule 4); do not insist, and do not repeat
+  it for later jobs of the same campaign.
 - Then the run count `×N`: infer it from the job (array size, number of `-multidir`
   directories) and confirm with the user.
+- **First job under a note** (no earlier row names it): ask whether this is the pilot. If
+  yes, write `pilot` in Notes. If no, and the job has several runs, mention once that a
+  short pilot of one member would give the real cost first (rule 5); then record as asked.
 - If the note has a `**Runs max**` and the runs already recorded under it (rows not
   failed, killed or cancelled) plus this job exceed it, say so: the campaign has grown
   beyond the note and needs `/preflight amend`. Record the job anyway; JOBS.md records
@@ -156,9 +159,9 @@ rows remain.
 ---
 
 ## Rules
-- Pre-flight coverage is recorded, not enforced, here: launches are gated by the
-  `/preflight` hook (`preflight/hooks/preflight_gate.py`), which reads this table to know
-  how many of a note's runs are used. Keep the `×N` counts honest.
+- Pre-flight coverage is recorded, never enforced. The `/preflight` advice hook
+  (`preflight/hooks/preflight_gate.py`) reads this table to notice when a campaign grows
+  past its note's Runs max. Keep the `×N` counts honest.
 - Never delete rows — only strike through or archive to Completed
 - Infer project name from the current working directory name
 - Ask before striking through if a job's disappearance is ambiguous
